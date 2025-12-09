@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html style="height: 100%; margin: 0; padding: 0;">
+<head>
+    <meta charset="utf-8">
+    <title>长沙市年均温演化（1974–2024）</title>
+    <!-- 引入 ECharts -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            font-family: "Microsoft YaHei", "Arial", sans-serif;
+            background-color: #fff;
+            color: #333;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        /* 左侧控制面板 */
+        .sidebar {
+            width: 300px;
+            padding: 30px 20px;
+            border-right: 1px solid #eee;
+            box-sizing: border-box;
+            background: #f9f9f9;
+            overflow-y: auto;
+        }
+
+        h2 {
+            font-size: 16px;
+            font-weight: bold;
+            margin: 0 0 10px;
+            color: #333;
+        }
+
+        select {
+            width: 100%;
+            padding: 10px;
+            font-size: 14px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            outline: none;
+        }
+
+        /* 信息卡片 */
+        .info-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 15px;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #555;
+        }
+
+        .info-card .highlight {
+            font-weight: bold;
+            color: #E04351;
+        }
+
+        /* 主图表区 */
+        .main-content {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #main {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- 左侧控制栏 -->
+    <div class="sidebar">
+        <div class="control-group">
+            <h2>选择年份</h2>
+            <select id="year-select"></select>
+        </div>
+
+        <div class="control-group">
+            <h2>当年气温概况</h2>
+            <div id="info-panel" class="info-card">
+                请选择一个年份以查看数据。
+            </div>
+        </div>
+    </div>
+
+    <!-- 主图表区 -->
+    <div class="main-content">
+        <div id="main"></div>
+    </div>
+</div>
+
+<script type="text/javascript">
+    // ========================
+    // 1. 初始化组件
+    // ========================
+    var chartDom = document.getElementById('main');
+    var myChart = echarts.init(chartDom);
+
+    const yearSelect = document.getElementById('year-select');
+    const infoPanel = document.getElementById('info-panel');
+
+    let geoJson, dataMap = {};
+    let animationInterval = null;
+
+    // ========================
+    // 2. 加载长沙地图与温度数据
+    // ========================
+    const GEO_URL = 'https://geo.datav.aliyun.com/areas_v3/bound/430100_full.json';
+    const DATA_URL = './data/changsha_temp_timeline.json';
+
+    Promise.all([
+        fetch(GEO_URL).then(res => res.json()),
+        fetch(DATA_URL).then(res => res.json())
+    ]).then(function (results) {
+        geoJson = results[0];
+        const timelineData = results[1];
+
+        // 构建数据映射
+        timelineData.forEach(item => {
+            dataMap[item.year] = item.data;
+        });
+
+        // 注册地图
+        echarts.registerMap('Changsha', geoJson);
+
+        // 填充下拉框
+        const years = Object.keys(dataMap).map(Number).sort((a, b) => a - b);
+        years.forEach(year => {
+            const opt = document.createElement('option');
+            opt.value = year;
+            opt.textContent = year;
+            yearSelect.appendChild(opt);
+        });
+
+        // 默认加载最新一年
+        const defaultYear = Math.max(...years);
+        yearSelect.value = defaultYear;
+        renderYear(defaultYear);
+
+        // 绑定事件
+        yearSelect.addEventListener('change', function () {
+            const selectedYear = parseInt(this.value);
+            renderYear(selectedYear);
+        });
+
+    }).catch(err => {
+        console.error("加载失败:", err);
+        alert("数据或地图加载失败，请检查：\n\n1. 是否运行在本地服务器\n2. JSON 文件是否存在");
+    });
+
+    // ========================
+    // 3. 渲染指定年份并启动动画循环
+    // ========================
+    function renderYear(year) {
+        if (!dataMap[year]) return;
+
+        // 清除之前的动画
+        if (animationInterval) clearInterval(animationInterval);
+
+        const data = dataMap[year];
+        updateInfoPanel(year, data);
+
+        // 初始视图：地图
+        let isMapView = true;
+
+        // 定义通用 Option 模板函数
+        function getOption(seriesConfig, subtext) {
+            return {
+                title: {
+                    text: `长沙市 ${year} 年年均温`,
+                    subtext: subtext,
+                    left: 'center',
+                    textStyle: { fontSize: 18 }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: function (params) {
+                        return `${params.name}<br/>年均温: ${parseFloat(params.value).toFixed(2)}°C`;
+                    }
+                },
+                visualMap: {
+                    min: 16.0,
+                    max: 20.5,
+                    calculable: true,
+                    orient: 'vertical',
+                    right: '5%',
+                    top: 'center',
+                    text: ['高温', '低温'],
+                    inRange: {
+                        color: ['#053061', '#2166AC', '#7CA8C6', '#DDEBF2', '#FEE0D2', '#FC9272', '#DE2D26']
+                    }
+                },
+                grid: { right: 60, left: 100, bottom: 100 },
+                xAxis: { type: 'value', name: '年均温 (°C)', splitLine: { show: false } },
+                yAxis: { type: 'category' },
+                series: [seriesConfig]
+            };
+        }
+
+        // 创建两个系列配置（必须包含相同 id）
+        const mapSeries = {
+            id: 'temp',
+            type: 'map',
+            map: 'Changsha',
+            roam: false,
+            data: data,
+            universalTransition: true,
+            animationDurationUpdate: 1000
+        };
+
+        const barSeries = {
+            id: 'temp',
+            type: 'bar',
+            data: data,
+            label: {
+                show: true,
+                formatter: '{b}: {c}°C',
+                fontSize: 12
+            },
+            universalTransition: true,
+            animationDurationUpdate: 1000
+        };
+
+        // 初始渲染为地图
+        myChart.setOption(getOption(mapSeries, '地图模式'), true);
+
+        // 启动循环：每5秒切换一次
+        animationInterval = setInterval(() => {
+            isMapView = !isMapView;
+            const newSeries = isMapView ? mapSeries : barSeries;
+            const subtext = isMapView ? '地图模式' : '条形图模式';
+
+            // ✅ 关键：每次都传入完整 option，避免结构丢失
+            myChart.setOption(getOption(newSeries, subtext), true);
+        }, 5000); // 5秒切换
+    }
+
+    // ========================
+    // 4. 更新右侧信息面板
+    // ========================
+    function updateInfoPanel(year, data) {
+        if (!data || data.length === 0) {
+            infoPanel.innerHTML = '暂无数据';
+            return;
+        }
+
+        const temps = data.map(d => d.value);
+        const avg = temps.reduce((a, b) => a + b, 0) / temps.length;
+        const maxEntry = data.reduce((a, b) => a.value > b.value ? a : b);
+        const minEntry = data.reduce((a, b) => a.value < b.value ? a : b);
+        const range = maxEntry.value - minEntry.value;
+
+        infoPanel.innerHTML = `
+            <p><strong>${year} 年气温概览</strong></p>
+            <p>平均年均温：<span class="highlight">${avg.toFixed(2)}°C</span></p>
+            <p>最高温：<span class="highlight">${maxEntry.value.toFixed(2)}°C</span> (${maxEntry.name})</p>
+            <p>最低温：<span class="highlight">${minEntry.value.toFixed(2)}°C</span> (${minEntry.name})</p>
+            <p>最大温差：<span class="highlight">${range.toFixed(2)}°C</span></p>
+            <p>趋势分析：${range > 2.0 ? '区域温差显著' : '整体较均衡'}</p>
+        `;
+    }
+
+    // ========================
+    // 5. 自适应窗口大小
+    // ========================
+    window.addEventListener('resize', () => {
+        if (myChart) myChart.resize();
+    });
+</script>
+
+</body>
+</html>

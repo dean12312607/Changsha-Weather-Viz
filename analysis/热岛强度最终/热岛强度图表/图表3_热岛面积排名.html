@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>热岛面积排名</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body { margin: 20px; background: #f8f9fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; border-radius: 8px; padding: 30px; box-shadow: 0 2px 12px rgba(0,0,0,0.05); }
+        h1 { text-align: center; color: #1a1a1a; margin-bottom: 8px; font-weight: 600; }
+        .subtitle { text-align: center; color: #666; font-size: 15px; margin-bottom: 30px; }
+        .chart { width: 100%; height: 500px; margin: 0 auto; }
+        .buttons { text-align: center; margin: 20px 0; }
+        .btn { 
+            background: #e9ecef; 
+            color: #495057; 
+            border: none; 
+            padding: 10px 24px; 
+            margin: 0 6px; 
+            cursor: pointer;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .btn:hover { 
+            background: #dee2e6;
+            transform: translateY(-1px);
+        }
+        .btn.active { 
+            background: #213271; 
+            color: white;
+            box-shadow: 0 2px 8px rgba(33, 50, 113, 0.2);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>长沙市行政区热岛面积排名分析</h1>
+        <div class="subtitle">基于地表温度等级面积统计数据 | 各行政区使用指定配色</div>
+        
+        <div class="buttons">
+            <button class="btn active" onclick="showYear('2000')">2000年</button>
+            <button class="btn" onclick="showYear('2009')">2009年</button>
+            <button class="btn" onclick="showYear('2016')">2016年</button>
+        </div>
+        
+        <div id="chart3" class="chart"></div>
+    </div>
+    
+    <script>
+        const chart = echarts.init(document.getElementById('chart3'));
+        const data = {"2000": {"\u8299\u84c9\u533a": 14.91, "\u5929\u5fc3\u533a": 13.6, "\u5cb3\u9e93\u533a": 13.64, "\u5f00\u798f\u533a": 14.379999999999999, "\u96e8\u82b1\u533a": 20.35, "\u671b\u57ce\u533a": 8.65, "\u957f\u6c99\u53bf": 12.27}, "2009": {"\u8299\u84c9\u533a": 28.29, "\u5929\u5fc3\u533a": 37.32, "\u5cb3\u9e93\u533a": 63.809999999999995, "\u5f00\u798f\u533a": 38.88, "\u96e8\u82b1\u533a": 72.28, "\u671b\u57ce\u533a": 36.44, "\u957f\u6c99\u53bf": 52.760000000000005}, "2016": {"\u8299\u84c9\u533a": 30.35, "\u5929\u5fc3\u533a": 37.67, "\u5cb3\u9e93\u533a": 53.739999999999995, "\u5f00\u798f\u533a": 43.11, "\u96e8\u82b1\u533a": 72.65, "\u671b\u57ce\u533a": 42.14, "\u957f\u6c99\u53bf": 103.88}};
+        
+        // 行政区指定颜色
+        const regionColors = {"\u8299\u84c9\u533a": "#1a4d80", "\u5f00\u798f\u533a": "#3b7fb0", "\u5cb3\u9e93\u533a": "#80AAB7", "\u96e8\u82b1\u533a": "#5ca6d0", "\u671b\u57ce\u533a": "#e07f6f", "\u5929\u5fc3\u533a": "#c44633", "\u957f\u6c99\u53bf": "#900020"};
+        
+        let currentYear = '2000';
+        
+        function updateChart(year) {
+            currentYear = year;
+            const yearData = data[year];
+            
+            // 按值排序（从大到小）
+            const sorted = Object.entries(yearData)
+                .sort((a, b) => b[1] - a[1])
+                .map(([name, value], idx) => ({
+                    name: name,
+                    value: value,
+                    rank: idx + 1,
+                    color: regionColors[name]
+                }));
+            
+            const names = sorted.map(d => d.name);
+            const values = sorted.map(d => d.value);
+            
+            const min = Math.min(...values);
+            const max = Math.max(...values);
+            const avg = values.reduce((a, b) => a + b, 0) / values.length;
+            
+            // 更新按钮状态
+            document.querySelectorAll('.btn').forEach(btn => {
+                btn.classList.toggle('active', btn.textContent.includes(year));
+            });
+            
+            chart.setOption({
+                backgroundColor: 'transparent',
+                grid: { 
+                    left: '30%', 
+                    right: '10%',
+                    top: '15%',
+                    bottom: '15%'
+                },
+                xAxis: {
+                    name: '热岛面积 (k㎡)',
+                    nameTextStyle: { color: '#666', fontSize: 13 },
+                    axisLine: { lineStyle: { color: '#d9d9d9' } },
+                    axisLabel: { color: '#666', fontSize: 12 },
+                    splitLine: { 
+                        lineStyle: { 
+                            color: '#f0f0f0',
+                            type: 'dashed' 
+                        }
+                    }
+                },
+                yAxis: {
+                    type: 'category',
+                    data: names,
+                    inverse: true,
+                    axisLine: { lineStyle: { color: '#d9d9d9' } },
+                    axisLabel: { 
+                        color: '#333',
+                        fontSize: 13,
+                        fontWeight: 500
+                    }
+                },
+                series: [{
+                    name: '热岛面积',
+                    type: 'bar',
+                    data: sorted.map((d, i) => ({
+                        value: d.value,
+                        itemStyle: {
+                            color: d.color,
+                            borderRadius: [0, 4, 4, 0],
+                            shadowColor: 'rgba(0,0,0,0.1)',
+                            shadowBlur: 3,
+                            shadowOffsetY: 2
+                        }
+                    })),
+                    label: {
+                        show: true,
+                        position: 'right',
+                        formatter: (params) => {
+                            return params.value.toFixed(2) + ' k㎡';
+                        },
+                        color: '#333',
+                        fontSize: 12,
+                        fontWeight: 'bold'
+                    },
+                    barWidth: '65%',
+                    emphasis: {
+                        itemStyle: {
+                            shadowColor: 'rgba(0,0,0,0.2)',
+                            shadowBlur: 6,
+                            shadowOffsetY: 3
+                        }
+                    }
+                },
+                {
+                    name: '平均值',
+                    type: 'line',
+                    markLine: {
+                        silent: true,
+                        lineStyle: {
+                            color: '#95a5a6',
+                            type: 'dashed',
+                            width: 1.5
+                        },
+                        label: {
+                            show: true,
+                            position: 'insideEndTop',
+                            formatter: '平均值: ' + avg.toFixed(2) + ' k㎡',
+                            color: '#666',
+                            fontSize: 11,
+                            backgroundColor: 'rgba(255,255,255,0.8)',
+                            padding: [3, 6],
+                            borderRadius: 3
+                        },
+                        data: [{
+                            xAxis: avg,
+                            yAxis: '100%'
+                        }],
+                        symbol: ['none', 'none']
+                    }
+                }],
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'shadow'
+                    },
+                    backgroundColor: 'rgba(255,255,255,0.98)',
+                    borderColor: '#e0e6ed',
+                    borderWidth: 1,
+                    textStyle: { color: '#333' },
+                    formatter: (params) => {
+                        const barData = params[0];
+                        const d = sorted[barData.dataIndex];
+                        const colorHex = d.color;
+                        
+                        return `<div style="font-weight:bold;margin-bottom:8px;color:#333;">${year}年热岛面积排名</div>
+                               <div style="margin-bottom:4px;">行政区: <span style="font-weight:bold">${d.name}</span></div>
+                               <div style="margin-bottom:4px;">排名: <span style="font-weight:bold;color:#213271">第${d.rank}位</span></div>
+                               <div style="margin-bottom:4px;">配色: <span style="display:inline-block;width:12px;height:12px;background:${colorHex};border-radius:2px;vertical-align:middle;margin-right:4px;"></span>${colorHex}</div>
+                               <div>热岛面积: <span style="font-weight:bold;color:#e74c3c">${d.value.toFixed(2)} k㎡</span></div>`;
+                    }
+                }
+            });
+        }
+        
+        function showYear(year) { updateChart(year); }
+        
+        updateChart('2000');
+        window.onresize = () => chart.resize();
+    </script>
+</body>
+</html>

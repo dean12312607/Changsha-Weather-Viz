@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html style="height: 100%; margin: 0; padding: 0;">
+<head>
+    <meta charset="utf-8">
+    <title>长沙市年均温演化</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        body, html { margin: 0; padding: 0; font-family: "Microsoft YaHei", sans-serif; }
+        #main { width: 100vw; height: 90vh; }
+        .title-container {
+            position: absolute;
+            top: 20px;
+            left: 50px;
+            z-index: 10;
+            color: #1a1a1a;
+        }
+        .title-main {
+            font-size: 20px;
+            font-weight: bold;
+            margin: 0;
+        }
+        .current-year {
+            font-size: 18px;
+            margin-top: 6px;
+            font-weight: normal;
+            color: #333;
+        }
+    </style>
+</head>
+<body style="height: 100%; overflow: hidden;">
+    <!-- 页面主标题 + 动态年份 -->
+    <div class="title-container">
+        <div class="title-main">长沙市各行政区年均温变化趋势</div>
+        <div class="current-year" id="current-year">加载中...</div>
+    </div>
+
+    <!-- 图表区域 -->
+    <div id="main" style="height: 90%"></div>
+
+    <script type="text/javascript">
+        var chartDom = document.getElementById('main');
+        var myChart = echarts.init(chartDom);
+
+        // === 数据路径（必须是小写 data）===
+        const DATA_URL = './data/changsha_temp_timeline.json';
+        const GEO_URL = 'https://geo.datav.aliyun.com/areas_v3/bound/430100_full.json';
+
+        // 行政区列表（用于匹配）
+        const districts = [
+            '芙蓉区', '天心区', '岳麓区', '开福区', '雨花区',
+            '望城区', '长沙县', '浏阳市', '宁乡市'
+        ];
+
+        const yearDisplay = document.getElementById('current-year');
+
+        // 加载地图与真实数据
+        Promise.all([
+            fetch(GEO_URL).then(res => res.json()),
+            fetch(DATA_URL).then(res => res.json())
+        ])
+        .then(function (results) {
+            const geoJson = results[0];
+            let timelineData = results[1];
+
+            // --- 数据清洗 ---
+            timelineData.forEach(item => {
+                item.data.forEach(d => {
+                    d.name = String(d.name).trim();
+                });
+            });
+
+            // 提取并排序年份
+            const years = timelineData.map(t => t.year).sort((a, b) => a - b);
+            if (years.length === 0) throw new Error("未找到任何年份");
+
+            // 温度范围（用于配色灵敏度）
+            const allValues = timelineData.flatMap(t => t.data.map(d => Number(d.value)));
+            const vMin = Math.min(...allValues) * 0.995;
+            const vMax = Math.max(...allValues) * 1.005;
+
+            // 注册长沙地图
+            echarts.registerMap('Changsha', geoJson);
+
+            // 提取各区中心点
+            const districtCenters = {};
+            geoJson.features.forEach(feature => {
+                const name = feature.properties?.name?.trim();
+                if (districts.includes(name)) {
+                    const center = feature.properties.center;
+                    if (Array.isArray(center) && center.length >= 2) {
+                        districtCenters[name] = center;
+                    }
+                }
+            });
+
+            // 构建标注系列
+            function getLabelSeries(yearData) {
+                return yearData.data
+                    .filter(d => districtCenters[d.name])
+                    .map(d => ({
+                        name: d.name,
+                        value: [...districtCenters[d.name], d.value]
+                    }));
+            }
+
+            // OWID 配色风格（蓝→红，去灰）
+            const colorRange = [
+                '#053061', '#2166AC', '#7CA8C6', '#DDEBF2',
+                '#FEE0D2', '#FC9272', '#DE2D26'
+            ];
+
+            // === 构建图表选项 ===
+            const option = {
+                baseOption: {
+                    // --- 时间轴设置 ---
+                    timeline: {
+                        axisType: 'category',
+                        autoPlay: true,
+                        playInterval: 600,
+                        loop: false,
+                        data: years,
+                        // ✅ 恢复年份数字显示在下方
+                        label: {
+                            show: true,
+                            formatter: y => String(y),  // ✅ 显示 1974, 1975...
+                            interval: 4  // 每隔4年标一个，防拥挤（可调）
+                        },
+                        // ❌ 关闭悬浮框（避免错误提示）
+                        tooltip: { show: false },
+                        // ✅ 时间轴样式
+                        checkpointStyle: {
+                            show: true,
+                            animationDuration: 800
+                        },
+                        left: '10%',
+                        right: '10%',
+                        bottom: '5%'
+                    },
+                    // --- 主标题和子标题 ---
+                    title: {
+                        text: '',           // ✅ 不显示任何图表内标题
+                        subtext: ''         // ✅ 确保不弹出“年份：xxx”
+                    },
+                    // --- 工具提示 ---
+                    tooltip: {
+                        trigger: 'item',
+                        formatter: function(params) {
+                            return params.value != null
+                                ? `${params.name}<br/>${parseFloat(params.value).toFixed(2)}°C`
+                                : '';
+                        }
+                    },
+                    // --- 颜色映射轴（保留！）---
+                    visualMap: {
+                        min: vMin,
+                        max: vMax,
+                        calculable: true,
+                        orient: 'vertical',
+                        right: '5%',
+                        top: 'center',
+                        text: ['高温', '低温'],  // ✅ 保留文字说明
+                        inRange: { color: colorRange },
+                        outOfRange: { color: ['#DE2D26'] } // 超出也着色
+                    },
+                    // --- 坐标轴设置 ---
+                    grid: { right: 60, left: 100, bottom: 100 },
+                    xAxis: { 
+                        type: 'value', 
+                        name: '',  // ✅ 移除 “年均温 (°C)” 文字
+                        splitLine: { show: false } 
+                    },
+                    yAxis: { type: 'category' }
+                },
+                options: timelineData.map(item => ({
+                    series: [
+                        // 地图填充
+                        {
+                            id: 'temp',
+                            type: 'map',
+                            map: 'Changsha',
+                            roam: false,
+                            data: item.data,
+                            universalTransition: true,
+                            animationDurationUpdate: 800
+                        },
+                        // 区名标注
+                        {
+                            type: 'effectScatter',
+                            coordinateSystem: 'geo',
+                            data: getLabelSeries(item),
+                            symbolSize: 0,
+                            label: {
+                                show: true,
+                                position: 'inside',
+                                formatter: '{b}',
+                                fontSize: 12,
+                                fontWeight: 'bold',
+                                color: '#333'
+                            },
+                            itemStyle: { opacity: 0 },
+                            zlevel: 2
+                        }
+                    ]
+                }))
+            };
+
+            // 渲染图表
+            myChart.setOption(option);
+
+            // 监听时间轴变化，更新页面标题下的年份
+            myChart.on('timelinechanged', function(param) {
+                const currentYear = years[param.currentIndex];
+                yearDisplay.textContent = `当前年份：${currentYear}`;
+            });
+
+            // 初始化第一年
+            yearDisplay.textContent = `当前年份：${years[0]}`;
+
+        })
+        .catch(err => {
+            console.error("加载失败:", err);
+            alert("数据或地图加载失败，请检查：\n\n1. 是否运行在本地服务器\n2. 文件是否存在：./data/changsha_temp_timeline.json\n3. JSON 是否格式正确");
+        });
+
+        // 自适应窗口大小
+        window.addEventListener('resize', () => myChart.resize());
+    </script>
+</body>
+</html>
